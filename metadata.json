@@ -1,0 +1,8 @@
+{
+  "name": "EzyLaundry",
+  "description": "A full-featured, mobile-friendly laundry management system with employee monitoring, payroll, order tracking, and integrated finance.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": []
+}

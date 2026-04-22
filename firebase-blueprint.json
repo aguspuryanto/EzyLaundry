@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile for owner, cashier, or employee.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "cashier", "employee"] },
+        "baseSalary": { "type": "number" },
+        "photoURL": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "number" },
+        "fcmTokens": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["name", "email", "phone", "role", "baseSalary", "status", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer entity.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "totalOrders": { "type": "number" },
+        "loyaltyPoints": { "type": "number" },
+        "fcmTokens": { "type": "array", "items": { "type": "string" } },
+        "lastOrderAt": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["name", "phone", "totalOrders", "loyaltyPoints", "createdAt", "createdBy"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Laundry order transaction.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "items": { "type": "string" },
+        "unit": { "type": "string", "enum": ["kg", "pcs", "m"] },
+        "quantity": { "type": "number" },
+        "category": { "type": "string" },
+        "perfume": { "type": "string" },
+        "discount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "processing", "ready", "delivered", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "paid"] },
+        "estimateReadyAt": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "createdBy": { "type": "string" },
+        "pickupDeliveryStatus": { "type": "string", "enum": ["pickup", "delivery", "none"] }
+      },
+      "required": ["customerId", "customerName", "items", "unit", "quantity", "category", "perfume", "discount", "totalAmount", "status", "paymentStatus", "estimateReadyAt", "createdAt", "createdBy"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Employee attendance record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "date": { "type": "string" },
+        "checkIn": { "type": "number" },
+        "checkOut": { "type": "number" },
+        "photoIn": { "type": "string" },
+        "photoOut": { "type": "string" },
+        "locationIn": { "type": "string" },
+        "locationOut": { "type": "string" }
+      },
+      "required": ["userId", "userName", "date"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Outlet expense record.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "number" },
+        "amount": { "type": "number" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "recordedBy": { "type": "string" }
+      },
+      "required": ["date", "amount", "category", "description", "recordedBy"]
+    },
+    "CashAdvance": {
+      "title": "CashAdvance",
+      "description": "Employee cash advance (Kasbon).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "amount": { "type": "number" },
+        "installments": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "active", "completed"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "userName", "amount", "installments", "remainingAmount", "status", "createdAt"]
+    },
+    "Payroll": {
+      "title": "Payroll",
+      "description": "Monthly payroll generation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "month": { "type": "number" },
+        "year": { "type": "number" },
+        "baseSalary": { "type": "number" },
+        "overtimeBonus": { "type": "number" },
+        "cashAdvanceDeduction": { "type": "number" },
+        "netSalary": { "type": "number" },
+        "status": { "type": "string", "enum": ["paid", "pending"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "userName", "month", "year", "baseSalary", "overtimeBonus", "cashAdvanceDeduction", "netSalary", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "All system users."
+    },
+    "customers/{customerId}": {
+      "schema": "Customer",
+      "description": "Laundry customers."
+    },
+    "orders/{orderId}": {
+      "schema": "Order",
+      "description": "Laundry orders."
+    },
+    "attendances/{attendanceId}": {
+      "schema": "Attendance",
+      "description": "Employee attendances."
+    },
+    "expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Outlet operational expenses."
+    },
+    "cashAdvances/{cashAdvanceId}": {
+      "schema": "CashAdvance",
+      "description": "Employee cash advances (kasbon)."
+    },
+    "payrolls/{payrollId}": {
+      "schema": "Payroll",
+      "description": "Employee payroll slips."
+    }
+  }
+}

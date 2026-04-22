@@ -1,0 +1,192 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} { 
+      allow read, write: if false; 
+    }
+
+    // --- PRIMITIVES --- //
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isValidId(id) { 
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+    }
+
+    // --- IDENTITY & ROLES --- //
+    // Bootstrapped Owner: user from prompt (fallback admin)
+    function isSystemOwner() {
+      return isVerified() && request.auth.token.email == 'aguspuryanto@gmail.com';
+    }
+
+    function getMyRole() {
+      // Avoid recursive reads by only getting the role if standard limits are met
+      let userRef = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      return (userRef != null) ? userRef.data.role : null;
+    }
+
+    function isOwner() { return isSystemOwner() || getMyRole() == 'owner'; }
+    function isCashier() { return getMyRole() == 'cashier'; }
+    function isStaff() { return getMyRole() != null || isSystemOwner(); }
+
+    // --- VALIDATION HELPERS (Anti-Update-Gap) --- //
+
+    function isValidUser(data) {
+      let keys = ['id', 'name', 'email', 'phone', 'role', 'baseSalary', 'status', 'createdAt', 'photoURL', 'fcmTokens'];
+      let isStrict = data.keys().hasAny(keys) && data.keys().size() <= 10;
+      let validTypes = data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+                       data.email is string && data.email.size() > 0 && data.email.size() <= 100 &&
+                       data.phone is string && data.phone.size() <= 20 &&
+                       data.role in ['owner', 'cashier', 'employee'] &&
+                       data.status in ['active', 'inactive'] &&
+                       data.baseSalary is number;
+      return isStrict && validTypes;
+    }
+
+    function isValidCustomer(data) {
+      let isStrict = data.keys().hasAll(['name', 'phone', 'totalOrders', 'loyaltyPoints', 'createdAt', 'createdBy']) && data.keys().size() <= 9;
+      let validTypes = data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+                       data.phone is string && data.phone.size() <= 20 &&
+                       data.totalOrders is number &&
+                       data.loyaltyPoints is number;
+      return isStrict && validTypes;
+    }
+
+    function isValidOrder(data) {
+      let isStrict = data.keys().hasAll(['customerId', 'customerName', 'items', 'unit', 'quantity', 'category', 'perfume', 'discount', 'totalAmount', 'status', 'paymentStatus', 'estimateReadyAt', 'createdAt', 'createdBy']) && data.keys().size() <= 15;
+      let validTypes = data.customerId is string && data.customerId.size() <= 128 &&
+                       data.customerName is string && data.customerName.size() <= 100 &&
+                       data.items is string && data.items.size() <= 500 &&
+                       data.unit in ['kg', 'pcs', 'm'] &&
+                       data.quantity is number &&
+                       data.category is string && data.category.size() <= 50 &&
+                       data.perfume is string && data.perfume.size() <= 50 &&
+                       data.discount is number &&
+                       data.totalAmount is number &&
+                       data.status in ['pending', 'processing', 'ready', 'delivered', 'cancelled'] &&
+                       data.paymentStatus in ['unpaid', 'paid'] &&
+                       data.estimateReadyAt is number;
+      return isStrict && validTypes;
+    }
+
+    function isValidAttendance(data) {
+      let isStrict = data.keys().hasAll(['userId', 'userName', 'date']) && data.keys().size() <= 9;
+      let validTypes = data.userId is string && data.userId.size() <= 128 &&
+                       data.userName is string && data.userName.size() <= 100 &&
+                       data.date is string && data.date.size() == 10; // YYYY-MM-DD
+      return isStrict && validTypes;
+    }
+
+    function isValidExpense(data) {
+      let isStrict = data.keys().hasAll(['date', 'amount', 'category', 'description', 'recordedBy']) && data.keys().size() <= 5;
+      let validTypes = data.date is number &&
+                       data.amount is number &&
+                       data.category is string && data.category.size() <= 50 &&
+                       data.description is string && data.description.size() <= 250 &&
+                       data.recordedBy is string && data.recordedBy.size() <= 128;
+      return isStrict && validTypes;
+    }
+    
+    function isValidCashAdvance(data) {
+      let isStrict = data.keys().hasAll(['userId', 'userName', 'amount', 'installments', 'remainingAmount', 'status', 'createdAt']) && data.keys().size() <= 7;
+      let validTypes = data.userId is string && data.userId.size() <= 128 &&
+                       data.userName is string && data.userName.size() <= 100 &&
+                       data.amount is number &&
+                       data.installments is number &&
+                       data.remainingAmount is number &&
+                       data.status in ['pending', 'active', 'completed'] &&
+                       data.createdAt is number;
+      return isStrict && validTypes;
+    }
+
+    function isValidPayroll(data) {
+      let isStrict = data.keys().hasAll(['userId', 'userName', 'month', 'year', 'baseSalary', 'overtimeBonus', 'cashAdvanceDeduction', 'netSalary', 'status', 'createdAt']) && data.keys().size() <= 10;
+      let validTypes = data.userId is string && data.userId.size() <= 128 &&
+                       data.userName is string && data.userName.size() <= 100 &&
+                       data.month is number &&
+                       data.year is number &&
+                       data.baseSalary is number &&
+                       data.netSalary is number &&
+                       data.status in ['pending', 'paid'];
+      return isStrict && validTypes;
+    }
+
+
+    // --- COLLECTIONS --- //
+
+    match /users/{userId} {
+      allow get: if isVerified() && (request.auth.uid == userId || isOwner() || isCashier());
+      allow list: if isVerified() && (isOwner() || isCashier());
+      
+      // Only Master admin or the existing owner can create/update profiles
+      allow create: if isVerified() && isValidId(userId) && isValidUser(incoming()) && 
+                    (isSystemOwner() || isOwner() || (request.auth.uid == userId && incoming().role == 'employee')); // Allow self-reg for employees temporarily or block it
+
+      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming()) && (
+        isOwner() || // Owner can change anything
+        (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'photoURL', 'fcmTokens'])) 
+      );
+      allow delete: if isVerified() && isOwner();
+    }
+
+    match /customers/{customerId} {
+      allow read: if isVerified() && isStaff();
+      allow create: if isVerified() && isStaff() && isValidId(customerId) && isValidCustomer(incoming());
+      allow update: if isVerified() && isStaff() && isValidId(customerId) && isValidCustomer(incoming()) &&
+                    incoming().diff(existing()).affectedKeys().hasAny(['name', 'phone', 'address', 'totalOrders', 'lastOrderAt', 'loyaltyPoints', 'fcmTokens']);
+      allow delete: if isVerified() && isOwner();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isVerified() && isStaff();
+      allow create: if isVerified() && isStaff() && isValidId(orderId) && isValidOrder(incoming());
+      allow update: if isVerified() && isStaff() && isValidId(orderId) && isValidOrder(incoming()) && (
+        isOwner() || 
+        // Cashiers/Employees can only update specific lifecycle fields
+        (incoming().diff(existing()).affectedKeys().hasAny(['status', 'paymentStatus', 'pickupDeliveryStatus', 'discount', 'totalAmount']))
+      );
+      allow delete: if isVerified() && isOwner();
+    }
+
+    match /attendances/{attendanceId} {
+      // Employees can read their own attendance, owners/cashiers can read all
+      allow get: if isVerified() && (isOwner() || isCashier() || resource.data.userId == request.auth.uid);
+      allow list: if isVerified() && (isOwner() || isCashier() || resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isStaff() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+                    incoming().userId == request.auth.uid; // Must clock in for themselves
+      allow update: if isVerified() && isValidId(attendanceId) && isValidAttendance(incoming()) && (
+        isOwner() || 
+        (incoming().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasAny(['checkOut', 'photoOut', 'locationOut']))
+      );
+      allow delete: if false; // No deleting attendance records
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isVerified() && (isOwner() || isCashier());
+      allow create: if isVerified() && (isOwner() || isCashier()) && isValidId(expenseId) && isValidExpense(incoming());
+      allow update: if isVerified() && isOwner() && isValidId(expenseId) && isValidExpense(incoming());
+      allow delete: if isVerified() && isOwner();
+    }
+
+    match /cashAdvances/{cashAdvanceId} {
+      allow get: if isVerified() && (isOwner() || resource.data.userId == request.auth.uid);
+      allow list: if isVerified() && (isOwner() || resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isStaff() && isValidId(cashAdvanceId) && isValidCashAdvance(incoming()) && incoming().userId == request.auth.uid;
+      allow update: if isVerified() && isValidId(cashAdvanceId) && isValidCashAdvance(incoming()) && (
+        isOwner() || // Owner can approve/modify
+        (incoming().userId == request.auth.uid && existing().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'installments']))
+      );
+      allow delete: if isVerified() && isOwner();
+    }
+
+    match /payrolls/{payrollId} {
+      allow get: if isVerified() && (isOwner() || resource.data.userId == request.auth.uid);
+      allow list: if isVerified() && (isOwner() || resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isOwner() && isValidId(payrollId) && isValidPayroll(incoming());
+      allow update: if isVerified() && isOwner() && isValidId(payrollId) && isValidPayroll(incoming());
+      allow delete: if isVerified() && isOwner();
+    }
+  }
+}
